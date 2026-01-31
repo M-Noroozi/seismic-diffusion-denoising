@@ -16,17 +16,6 @@ This repository contains a diffusion-based denoising pipeline for seismic shot g
 - `scripts/train.py` : training entry point
 - `scripts/eval.py` : evaluation entry point
 
-## Installation
-
-```bash
-python -m venv .venv
-# Windows:
-.venv\Scripts\activate
-# Linux/Mac:
-# source .venv/bin/activate
-
-pip install -r requirements.txt
-
 ## Datasets
 Synthetic Data — BP 2004 Benchmark Dataset
 To provide a controlled experimental setup and evaluate the proposed conditional diffusion framework, synthetic experiments were conducted using the BP 2004 Benchmark dataset (Billette & Brandsberg-Dahl, 2005).
@@ -37,4 +26,17 @@ https://wiki.seg.org/wiki/2004_BP_velocity_benchmark
 Reference:
 Billette, F., & Brandsberg-Dahl, S. (2005). The 2004 BP velocity benchmark. SEG Annual Meeting.
 Note: The dataset is publicly available for research and educational use. Please follow the terms specified by SEG.
+
+
+
+## Installation
+
+```bash
+python -m venv .venv
+# Windows:
+.venv\Scripts\activate
+# Linux/Mac:
+# source .venv/bin/activate
+
+pip install -r requirements.txt
 
