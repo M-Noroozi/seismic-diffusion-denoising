@@ -27,7 +27,7 @@ python -m venv .venv
 
 pip install -r requirements.txt
 
-Datasets
+## Datasets
 Synthetic Data — BP 2004 Benchmark Dataset
 To provide a controlled experimental setup and evaluate the proposed conditional diffusion framework, synthetic experiments were conducted using the BP 2004 Benchmark dataset (Billette & Brandsberg-Dahl, 2005).
 This dataset contains realistic synthetic seismic shot gathers with complex wave phenomena, while offering a fully controlled ground truth.
