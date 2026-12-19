@@ -1,77 +1,49 @@
-from __future__ import annotations
+"""Train one experiment.   python scripts/train.py --segy FILE.segy --exp full --out runs/full
 
+Experiments (see seismic_denoise/config.py): full, abl_nocond, abl_noaxial, abl_nospec, abl_notv, abl_noms, abl_noaux,
+abl_nocfg, unet, unet_nocond, orig_single.
+All experiments share the same shot split (it depends only on the number of shots and the split settings)."""
 import argparse
+import ast
+import sys
 from pathlib import Path
 
-from torch.utils.data import DataLoader
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from seismic_denoise.config import RunConfig
-from seismic_denoise.dataset import BP2004DenoiseDataset
-from seismic_denoise.patches import extract_patches_strict, filter_patches
-from seismic_denoise.segy_loader import load_single_segy_as_section, normalize_bp_section
-from seismic_denoise.train_loop import train_with_loaders
-
-
-def parse_args():
-    p = argparse.ArgumentParser()
-    p.add_argument("--segy", type=str, required=True, help="Path to input SEGY file")
-    p.add_argument("--out", type=str, default="runs/train_v3", help="Output run directory")
-    p.add_argument("--batch", type=int, default=None, help="Override batch size")
-    p.add_argument("--epochs", type=int, default=None, help="Override epochs")
-    return p.parse_args()
+from seismic_denoise.config import make_config
+from seismic_denoise.data import PatchDataset, prepare_data
+from seismic_denoise.train_loop import train
+from seismic_denoise.utils import seed_everything
 
 
 def main():
-    args = parse_args()
-    cfg = RunConfig()
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--segy", required=True)
+    ap.add_argument("--exp", default="full")
+    ap.add_argument("--out", required=True)
+    ap.add_argument("--epochs", type=int)
+    ap.add_argument("--batch", type=int)
+    ap.add_argument("--patches-per-epoch", type=int, help="random subset of training patches per epoch (budget control)")
+    ap.add_argument("--patience", type=int)
+    ap.add_argument("--workers", type=int)
+    ap.add_argument("--set", nargs="*", default=[], help="extra overrides, e.g. --set base_ch=32 'patch_hw=(128,64)'")
+    ap.add_argument("--dx", type=float, help="receiver spacing in metres (used by the ground-roll simulator)")
+    ap.add_argument("--seed", type=int)
+    a = ap.parse_args()
 
-    if args.batch is not None:
-        cfg.batch_size = int(args.batch)
-    if args.epochs is not None:
-        cfg.epochs = int(args.epochs)
-
-    out_dir = Path(args.out)
-    out_dir.mkdir(parents=True, exist_ok=True)
-
-    # 1) load + normalize
-    sec = load_single_segy_as_section(Path(args.segy))
-    sec_norm = normalize_bp_section(sec)
-
-    # 2) extract + filter patches
-    patches = extract_patches_strict(sec_norm, cfg.patch_hw, cfg.stride_hw)
-    patches = filter_patches(patches, cfg)
-
-    if len(patches) < 200:
-        raise RuntimeError("Too few patches after filtering. Consider relaxing thresholds in config.")
-
-    # 3) split train/val
-    n = len(patches)
-    split_idx = int(cfg.train_split * n)
-    train_p = patches[:split_idx]
-    val_p = patches[split_idx:]
-
-    tr_ds = BP2004DenoiseDataset(train_p, seed=123, cfg=cfg)
-    va_ds = BP2004DenoiseDataset(val_p, seed=456, cfg=cfg)
-
-    tr_loader = DataLoader(
-        tr_ds,
-        batch_size=cfg.batch_size,
-        shuffle=True,
-        num_workers=0,
-        pin_memory=True,
-        persistent_workers=False,
-    )
-    va_loader = DataLoader(
-        va_ds,
-        batch_size=cfg.batch_size,
-        shuffle=False,
-        num_workers=0,
-        pin_memory=True,
-        persistent_workers=False,
-    )
-
-    ckpt = train_with_loaders(tr_loader, va_loader, run_dir=out_dir, cfg=cfg)
-    print(f"Saved checkpoint: {ckpt}")
+    extra = {kv.split("=", 1)[0]: ast.literal_eval(kv.split("=", 1)[1]) for kv in a.set}
+    ov = dict(epochs=a.epochs, batch_size=a.batch, train_patches_per_epoch=a.patches_per_epoch,
+              patience=a.patience, num_workers=a.workers, dx_m=a.dx, seed=a.seed)
+    ov = {k: v for k, v in ov.items() if v is not None}
+    ov.update(extra)                      # --set has the last word
+    cfg = make_config(a.exp, **ov)
+    seed_everything(cfg.seed)
+    d = prepare_data(a.segy, cfg, out_dir=a.out)
+    tr = PatchDataset(d["sec"], d["index"]["train"], cfg, fixed_noise=False)
+    va = PatchDataset(d["sec"], d["index"]["val"], cfg, fixed_noise=True, seed=456)
+    print(f"[DATA] train patches={len(tr)} val patches={len(va)}  (test patches={len(d['index']['test'])} untouched)")
+    ckpt = train(cfg, tr, va, Path(a.out))
+    print("best checkpoint:", ckpt)
 
 
 if __name__ == "__main__":
